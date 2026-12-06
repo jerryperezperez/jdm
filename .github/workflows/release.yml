@@ -67,15 +67,17 @@ jobs:
         run: |
           $dist = "${{ github.workspace }}\\dist"
           $tag = $env:RELEASE_TAG
+          $exe = Join-Path $dist "jdm.exe"
           # zip the executable
           $exeZip = "${{ github.workspace }}\\jdm-${tag}-binary.zip"
-          Compress-Archive -Path "$dist\\jdm.exe" -DestinationPath $exeZip -Force
+          Compress-Archive -Path $exe -DestinationPath $exeZip -Force
           # zip source code (excluding .git, .github, .vscode, dist)
           $srcZip = "${{ github.workspace }}\\jdm-${tag}-source.zip"
           $exclude = @('.git', '.github', '.vscode', 'dist')
           $items = Get-ChildItem -Path ${{ github.workspace }} -Recurse -File |
                     Where-Object { $exclude -notcontains $_.Directory.Name }
           $items | ForEach-Object { $_.FullName } | Compress-Archive -DestinationPath $srcZip -Force
+          echo "exe=$exe" >> $Env:GITHUB_OUTPUT
           echo "exe_zip=$exeZip" >> $Env:GITHUB_OUTPUT
           echo "src_zip=$srcZip" >> $Env:GITHUB_OUTPUT
 
@@ -89,6 +91,7 @@ jobs:
           prerelease: false
           generate_release_notes: true
           files: |
+            ${{ steps.package.outputs.exe }}
             ${{ steps.package.outputs.exe_zip }}
             ${{ steps.package.outputs.src_zip }}
         env:
@@ -102,6 +105,7 @@ jobs:
           draft: false
           prerelease: false
           files: |
+            ${{ steps.package.outputs.exe }}
             ${{ steps.package.outputs.exe_zip }}
             ${{ steps.package.outputs.src_zip }}
         env:
