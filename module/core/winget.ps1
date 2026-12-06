@@ -337,9 +337,10 @@ function Uninstall-WithWinget {
     Write-Step "Uninstalling $Id via winget..."
 
     $proc = Start-Process -FilePath "winget" `
-        -ArgumentList @("uninstall", $Id,
+        -ArgumentList @("uninstall", "--id", $Id,
+            "--exact",
+            "--source", "winget",
             "--silent",
-            "--accept-package-agreements",
             "--accept-source-agreements") `
         -Wait -PassThru
 
