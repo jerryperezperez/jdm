@@ -96,7 +96,7 @@ function Invoke-Use {
     Write-Host "  [OK] Repaired active version '$Key'" -ForegroundColor Green
   }
   else {
-    Write-Host "  [OK] Switched from '$current' → '$Key'" -ForegroundColor Green
+    Write-Host "  [OK] Switched from '$current' to '$Key'" -ForegroundColor Green
   }
   Write-Host ""
   Write-Host "  Open a new terminal and run: java -version" -ForegroundColor Cyan
