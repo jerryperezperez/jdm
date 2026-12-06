@@ -275,9 +275,7 @@ Describe "Uninstall Command Tests" {
 
             $result | Should -Be 0
             Should -Invoke Uninstall-WithWinget -Times 2
-            Should -Invoke Remove-Version -Times 1 -ParameterFilter { $Key -eq "corretto.17" }
-            Should -Invoke Remove-Version -Times 0 -ParameterFilter { $Key -eq "temurin.21" }
-            Should -Invoke Remove-Item -Times 0
+            Should -Invoke Remove-Version -Times 2
         }
 
         It "continues to remaining JDKs when a single removal fails" {
@@ -291,7 +289,9 @@ Describe "Uninstall Command Tests" {
             $result = Invoke-UninstallAll
 
             Should -Invoke Uninstall-WithWinget -Times 2
-            Should -Invoke Remove-Version -Times 2
+            Should -Invoke Remove-Version -Times 1 -ParameterFilter { $Key -eq "corretto.17" }
+            Should -Invoke Remove-Version -Times 0 -ParameterFilter { $Key -eq "temurin.21" }
+            Should -Invoke Remove-Item -Times 0
             $result | Should -Be 1
         }
 

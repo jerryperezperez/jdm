@@ -126,7 +126,27 @@ function Invoke-Install {
     if ($shouldSwitch) {
         $activated = Switch-Version -TargetPath $realPath
         if ($activated) {
-            Set-CurrentVersion -Key $key | Out-Null
+            $currentUpdated = Set-CurrentVersion -Key $key
+            if (-not $currentUpdated) {
+                Write-Fail "Java was switched to '$key', but jdm could not save it as the current version. Restoring the previous Java version."
+
+                $restored = $false
+                if ($currentBeforeInstall) {
+                    $previousEntry = Get-Version -Key $currentBeforeInstall
+                    if ($previousEntry -and $previousEntry.path -and (Test-Path $previousEntry.path)) {
+                        $restored = Switch-Version -TargetPath $previousEntry.path
+                    }
+                }
+
+                if (-not $restored) {
+                    Remove-CurrentSymlink
+                    Remove-JdmJavaEnvironment
+                    if ($currentBeforeInstall) {
+                        Write-Fail "Could not restore the previous Java link. Run 'jdm use $currentBeforeInstall' to repair it."
+                    }
+                }
+                $activated = $false
+            }
         }
         else {
             Write-Fail "Installed '$key', but could not activate it because the current Java link was not updated."
@@ -145,8 +165,7 @@ function Invoke-Install {
     }
     elseif ($shouldSwitch) {
         Write-Host ""
-        Write-Host "  Activation was skipped because the current Java link could not be created." -ForegroundColor Yellow
-        Write-Host "  Fix the permission issue and run: jdm use $key" -ForegroundColor Cyan
+        Write-Host "  Activation was not completed. Check the errors above, then run: jdm use $key" -ForegroundColor Yellow
     }
     else {
         Write-Host ""

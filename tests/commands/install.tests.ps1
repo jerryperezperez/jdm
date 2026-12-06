@@ -165,7 +165,12 @@ Describe "Install Command Tests" {
         }
         Mock Get-VendorFromId { return "temurin" }
         Mock Get-VersionFromId { return "21" }
-        Mock Get-CurrentVersion { return $null }
+        $script:currentVersionReads = 0
+        Mock Get-CurrentVersion {
+            $script:currentVersionReads++
+            if ($script:currentVersionReads -eq 1) { return $null }
+            return "temurin.21"
+        }
         Mock Add-Version { return $true }
         Mock Switch-Version { return $true }
         Mock Set-CurrentVersion { return $true }
@@ -257,6 +262,56 @@ Describe "Install Command Tests" {
         Should -Invoke Write-Fail -Times 1 -ParameterFilter {
             $msg -like "*could not activate*"
         }
+        }
+
+        It "restores the previous Java version when saving current fails" {
+        $result = [PSCustomObject]@{ Name = "Temurin JDK 21"; Id = "EclipseAdoptium.Temurin.JDK.21" }
+        $realPath = "C:\Program Files\Eclipse Adoptium\jdk-21"
+        $previousPath = "C:\Program Files\Amazon Corretto\jdk-17"
+        $markerFile = Join-Path $script:tempUserProfile.FullName ".jdm\tmp\last_install_path.txt"
+        $previousEntry = [PSCustomObject]@{ path = $previousPath }
+        $script:switchTargets = @()
+
+        Mock Build-Query { return "temurin.21" }
+        Mock Search-Winget { return @($result) }
+        Mock Filter-JDK { return @($result) }
+        Mock Select-Result { return $result }
+        Mock Get-RegistryKey { return "temurin.21" }
+        Mock Test-VersionInstalled { return $false }
+        Mock Read-Host { return "y" }
+        Mock Install-WithWinget {
+            Set-Content $markerFile $realPath
+            return $true
+        }
+        Mock Test-Path {
+            return ($Path -eq $markerFile -or $Path -eq $previousPath)
+        }
+        Mock Get-CurrentVersion { return "corretto.17" }
+        Mock Get-Version { return $previousEntry }
+        Mock Get-VendorFromId { return "temurin" }
+        Mock Get-VersionFromId { return "21" }
+        Mock Add-Version { return $true }
+        Mock Switch-Version {
+            $script:switchTargets += $TargetPath
+            return $true
+        }
+        Mock Set-CurrentVersion { return $false }
+        Mock Remove-CurrentSymlink { }
+        Mock Remove-JdmJavaEnvironment { }
+        Mock Write-Title { }
+        Mock Write-Host { }
+        Mock Write-Step { }
+        Mock Write-Ok { }
+        Mock Write-Fail { }
+
+        Invoke-Install -UserInput "temurin.21"
+
+        $script:switchTargets.Count | Should -Be 2
+        $script:switchTargets[0] | Should -Be $realPath
+        $script:switchTargets[1] | Should -Be $previousPath
+        Should -Invoke Set-CurrentVersion -Times 1 -ParameterFilter { $Key -eq "temurin.21" }
+        Should -Invoke Write-Fail -Times 1 -ParameterFilter { $msg -like "*could not save it as the current version*" }
+        Should -Invoke Remove-CurrentSymlink -Times 0
         }
     }
 
