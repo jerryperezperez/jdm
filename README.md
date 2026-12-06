@@ -64,7 +64,7 @@ By default, setup changes your user-level environment. Running setup or `jdm use
 **Terminal (PowerShell, recommended hosted install):**
 
 ```powershell
-irm https://raw.githubusercontent.com/jerryperezperez/jdm/v0.2.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/jerryperezperez/jdm/v0.2.1/install.ps1 | iex
 ```
 
 If you want `jdm` to also update machine-level environment variables during install, run either command from an elevated PowerShell session. That is optional.

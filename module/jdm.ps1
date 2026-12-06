@@ -51,7 +51,7 @@ function Remove-JdmMachineJavaHome {
     }
 }
 
-$jdm_VERSION = "0.2.0"
+$jdm_VERSION = "0.2.1"
 
 function Show-Help {
     Write-Host ""
