@@ -111,16 +111,18 @@ function Invoke-Uninstall {
     Write-Step "Uninstalling $($entry.id) via winget..."
     try {
         $wingetOk = Uninstall-WithWinget -Id $entry.id
-        if ($wingetOk) {
-            Write-Ok "Winget uninstall completed"
-        }
-        else {
-            Write-Step "Winget uninstall reported failure (non-fatal)"
-        }
     }
     catch {
-        Write-Step "Winget uninstall error (non-fatal): $_"
+        Write-Fail "WinGet could not uninstall '$($entry.id)': $($_.Exception.Message)"
+        Write-Fail "The JDK files and jdm registry entry were kept. Fix WinGet and retry."
+        return
     }
+
+    if (-not $wingetOk) {
+        Write-Fail "WinGet could not uninstall '$($entry.id)'. The JDK files and jdm registry entry were kept. Fix the WinGet error and retry."
+        return
+    }
+    Write-Ok "Winget uninstall completed"
 
     # ── Step 5: Remove any files left on disk ─────────────────
     Write-Step "Removing remaining files..."
@@ -182,9 +184,8 @@ function Invoke-Uninstall {
 }
 
 # ── Vendor directory cleanup helper ─────────────────────────
-# Removes the vendor directory (parent of a JDK path) when no other
-# java.exe-bearing, non-IDE subdirectory remains. Never recurses
-# above the vendor directory.
+# Removes the parent of a JDK path only when it is empty. This preserves
+# sibling JDKs and any unrelated files in the vendor directory.
 function Remove-EmptyVendorDir {
     param(
         [Parameter(Mandatory)] [string] $JdkPath
@@ -193,21 +194,10 @@ function Remove-EmptyVendorDir {
     $vendorDir = Split-Path $JdkPath -Parent
     if (-not (Test-Path $vendorDir)) { return }
 
-    $keep = $false
-    $children = Get-ChildItem -Path $vendorDir -Directory -ErrorAction SilentlyContinue
-    foreach ($child in $children) {
-        $javaExe = Join-Path $child.FullName "bin\java.exe"
-        if (Test-Path $javaExe -ErrorAction SilentlyContinue) {
-            if (-not (Test-IsIdeRuntime -Path $child.FullName)) {
-                $keep = $true
-                break
-            }
-        }
-    }
-
-    if (-not $keep) {
+    $children = @(Get-ChildItem -Path $vendorDir -Force -ErrorAction SilentlyContinue)
+    if ($children.Count -eq 0) {
         try {
-            Remove-Item $vendorDir -Recurse -Force
+            Remove-Item $vendorDir -Force
             Write-Ok "Removed empty vendor directory: $vendorDir"
         }
         catch {
@@ -246,41 +236,49 @@ function Invoke-UninstallAll {
     $removedCount = 0
 
     foreach ($entry in $entries) {
-        $entryFailed = $false
-        $entryReason = ""
-
         Write-Title "Removing $($entry.key)"
 
-        # 1. Uninstall via winget (best-effort)
+        # 1. Uninstall via winget. Do not delete files or registry state if this fails.
         $ok = $false
+        $wingetError = $null
         try {
             $ok = Uninstall-WithWinget -Id $entry.id
         }
         catch {
-            $ok = $false
+            $wingetError = $_.Exception.Message
         }
         if (-not $ok) {
-            $entryFailed = $true
-            $entryReason = "winget uninstall failed or winget unavailable"
+            $reason = if ($wingetError) { "WinGet exception: $wingetError" } else { "WinGet uninstall failed; files and registry entry were kept" }
+            Write-Fail "Could not uninstall '$($entry.id)' with WinGet. $reason"
+            $failures += [PSCustomObject]@{
+                key    = $entry.key
+                id     = $entry.id
+                reason = $reason
+            }
+            continue
         }
 
-        # 2. Remove files from disk (best-effort)
+        # 2. Remove files left after the package uninstaller.
         if ($entry.path -and (Test-Path $entry.path)) {
             try {
                 Remove-Item $entry.path -Recurse -Force
             }
             catch {
-                if (-not $entryFailed) {
-                    $entryFailed = $true
-                    $entryReason = "failed to remove files: $_"
+                $reason = "failed to remove remaining files: $_"
+                Write-Fail "Could not finish removing '$($entry.path)'. Its jdm record was kept."
+                $failures += [PSCustomObject]@{
+                    key    = $entry.key
+                    id     = $entry.id
+                    reason = $reason
                 }
+                continue
             }
         }
         elseif ($entry.path -and -not (Test-Path $entry.path)) {
             Write-Step "Files already missing from disk for $($entry.key)."
         }
 
-        # 3. Remove registry entry (best-effort)
+        # 3. Remove registry entry only after WinGet and file cleanup succeeded.
         $removed = $false
         try {
             $removed = Remove-Version -Key $entry.key
@@ -289,22 +287,16 @@ function Invoke-UninstallAll {
             $removed = $false
         }
         if (-not $removed) {
-            if (-not $entryFailed) {
-                $entryFailed = $true
-                $entryReason = "failed to remove registry entry"
-            }
-        }
-
-        if (-not $entryFailed) {
-            $removedCount++
-        }
-        else {
+            $reason = "failed to remove registry entry"
             $failures += [PSCustomObject]@{
                 key    = $entry.key
                 id     = $entry.id
-                reason = $entryReason
+                reason = $reason
             }
+            continue
         }
+
+        $removedCount++
 
         # Vendor dir cleanup (after removing this JDK's folder)
         if ($entry.path) {
@@ -320,6 +312,22 @@ function Invoke-UninstallAll {
         Write-Host ""
         Write-Host "  [!] No active Java version set." -ForegroundColor Yellow
         Write-Host "  Run 'jdm install temurin.21' to install a new version." -ForegroundColor Cyan
+    }
+    else {
+        $current = Get-CurrentVersion
+        $currentEntry = $remaining | Where-Object { $_.key -eq $current } | Select-Object -First 1
+        if (-not $currentEntry) {
+            $replacement = $remaining[0]
+            Write-Step "Switching to remaining JDK '$($replacement.key)'..."
+            $switched = Switch-Version -TargetPath $replacement.path
+            if ($switched) {
+                Set-CurrentVersion -Key $replacement.key | Out-Null
+                Write-Ok "Now using '$($replacement.key)'"
+            }
+            else {
+                Write-Fail "Could not activate remaining JDK '$($replacement.key)'. Run 'jdm use $($replacement.key)' manually."
+            }
+        }
     }
 
     # Summary
