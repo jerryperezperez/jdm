@@ -4,10 +4,18 @@ on:
   push:
     tags:
       - 'v*'   # any tag starting with v, e.g., v0.2.0
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build and publish (for example, v0.2.1)
+        required: true
+        type: string
 
 jobs:
   build-and-release:
     runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
     permissions:
       contents: write   # needed for creating releases and uploading assets
 
@@ -16,11 +24,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0   # needed for correct tag info
-
-      - name: Set up PowerShell Core
-        uses: microsoft/setup-powershell@38b0e1eaa7cf5fd7b5a8e2c7ad7f3fbfa2c2fe3a
-        with:
-          pwsh-version: '7.4'
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - name: Register PSGallery (trust)
         shell: pwsh
@@ -62,7 +66,7 @@ jobs:
         shell: pwsh
         run: |
           $dist = "${{ github.workspace }}\\dist"
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:RELEASE_TAG
           # zip the executable
           $exeZip = "${{ github.workspace }}\\jdm-${tag}-binary.zip"
           Compress-Archive -Path "$dist\\jdm.exe" -DestinationPath $exeZip -Force
@@ -76,13 +80,27 @@ jobs:
           echo "src_zip=$srcZip" >> $Env:GITHUB_OUTPUT
 
       - name: Create GitHub Release and upload assets
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Release ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Release ${{ env.RELEASE_TAG }}
           draft: false
           prerelease: false
           generate_release_notes: true
+          files: |
+            ${{ steps.package.outputs.exe_zip }}
+            ${{ steps.package.outputs.src_zip }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload assets to existing release
+        if: github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          draft: false
+          prerelease: false
           files: |
             ${{ steps.package.outputs.exe_zip }}
             ${{ steps.package.outputs.src_zip }}
